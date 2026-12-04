@@ -5,7 +5,8 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import './style.css';
 import { Track } from './track.js';
 import { START_POSITION } from './config.js';
-import { CameraController } from './cameraController.js';
+import { CameraController } from './cameraController.js'
+import { VehiclePhysics } from './vehicle/VehiclePhysics.js';
 import { CarModel } from './vehicle/carModel.js';
 //scene, so im making the scene and giving it sum colour
 const scene = new THREE.Scene();
@@ -22,7 +23,8 @@ const camera = new THREE.PerspectiveCamera(
 
 //renderer
 const renderer = new THREE.WebGLRenderer({
-    antialias: true
+    antialias: true,
+    logarithmicDepthBuffer: true
 });
 
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -57,7 +59,7 @@ controls.maxDistance = 10000;
 controls.zoomSpeed = 1.5;
 
 // loading the marina bay circuit
-
+let wallMesh = null;
 let track = null;
 const loader = new GLTFLoader();
 
@@ -85,7 +87,7 @@ loader.load(
           
 
           camera.near = 0.1;
-          camera.far = sphere.radius * 1000;
+          camera.far = sphere.radius * 3;
           camera.updateProjectionMatrix();
 
           controls.target.copy(center);
@@ -171,10 +173,13 @@ loader.load(
           document.querySelector('#loading').classList.add('hidden');
 
         track = new Track(meshes[29], meshes[14]);
+        wallMesh = meshes[14];
+        physics = new VehiclePhysics(track, wallMesh);
         console.log(track.isPositionOnTrack(
         new THREE.Vector3(275,46,117)
-        
-        ));  
+    ));
+    
+    
         // const roadPoint = track.findRoadPoint();
         // track.showRoadPoint(roadPoint, scene);
         // track.showRoadSamples(scene);
@@ -204,101 +209,148 @@ loader.load(
     
 );
 
-const startMarker = new THREE.Mesh(
-    new THREE.BoxGeometry(8, 2, 15),
-    new THREE.MeshBasicMaterial({ color: 0x00ff00 })
-);
 
-startMarker.position.copy(START_POSITION);
-startMarker.position.y += 3;
-scene.add(startMarker);
+//testing code
+// const startMarker = new THREE.Mesh(
+//     new THREE.BoxGeometry(8, 2, 15),
+//     new THREE.MeshBasicMaterial({ color: 0x00ff00 })
+// );
+
+// startMarker.position.copy(START_POSITION);
+// startMarker.position.y += 3;
+// scene.add(startMarker);
 
 // Load the Red Bull
-const carLoader = new CarModel(scene);
+// const carLoader = new CarModel(scene);
 
-let car = null;
+// let car = null;
 
-carLoader.load().then((model) => {
-    car = model;
+// carLoader.load().then((model) => {
+//     car = model;
 
-    // Position the car
-    car.position.copy(START_POSITION);
-    car.rotation.y = 0;
+//     // Position the car
+//     car.position.copy(START_POSITION);
+//     car.rotation.y = 0;
 
-    // Align the bottom of the car with the track
-    const box = new THREE.Box3().setFromObject(car);
-    car.position.y += START_POSITION.y - box.min.y;
+//     // Align the bottom of the car with the track
+//     const box = new THREE.Box3().setFromObject(car);
+//     car.position.y += START_POSITION.y - box.min.y;
 
-    // Update camera
-    firstPersonCamera.update(car);
-});
+//     // Update camera
+//     firstPersonCamera.update(car);
+// });
+
+// const firstPersonCamera = new CameraController(camera);
+
+// controls.enabled = false;
+//         // Car movement variables
+// const carSpeed = {
+//     current: 0,
+//     acceleration: 0.15,
+//     max: 3,
+//     braking: 0.25
+// };
+
+// const keys = {};
+
+// window.addEventListener('keydown', (e) => {
+//     keys[e.key.toLowerCase()] = true;
+// });
+
+// window.addEventListener('keyup', (e) => {
+//     keys[e.key.toLowerCase()] = false;
+// });
+
+//heres the new code with the vehicle phys
 
 const firstPersonCamera = new CameraController(camera);
 
 controls.enabled = false;
-        // Car movement variables
-const carSpeed = {
-    current: 0,
-    acceleration: 0.15,
-    max: 3,
-    braking: 0.25
-};
 
-const keys = {};
+const carLoader = new CarModel(scene);
 
-window.addEventListener('keydown', (e) => {
-    keys[e.key.toLowerCase()] = true;
+let car = null;
+let physics = null;
+
+carLoader.load().then((model) => {
+    car = model;
+
+    car.position.copy(START_POSITION);
+    car.rotation.y = 0;
+
+    // Align the bottom of the car with the road
+    const box = new THREE.Box3().setFromObject(car);
+    car.position.y += START_POSITION.y - box.min.y;
+
+
+    
+
+    firstPersonCamera.update(car);
+
+    console.log('RB18 ready for racing!');
 });
 
-window.addEventListener('keyup', (e) => {
-    keys[e.key.toLowerCase()] = false;
-});
-
-
-//okay, so game loop
+// new Animation loop
+const clock = new THREE.Clock();
 
 function animate() {
     requestAnimationFrame(animate);
 
-    // Accelerate
-    if (keys['w']) {
-        carSpeed.current = Math.min(
-            carSpeed.current + carSpeed.acceleration,
-            carSpeed.max
-        );
-    }  
+    const dt = clock.getDelta();
 
-    // Brake / reverse
-    if (keys.s) {
-    carSpeed.current = Math.max(
-        carSpeed.current - carSpeed.braking,
-        -1
-    );
-}
-
-    // Steering
-    if (keys['a']) {
-        car.rotation.y += 0.025;
+    if (car && physics) {
+        physics.update(car, dt);
+        firstPersonCamera.update(car);
     }
-
-    if (keys['d']) {
-        car.rotation.y -= 0.025;
-    }
-
-    // Move in the direction the car faces
-    const forward = new THREE.Vector3(0, 0, 1)
-    .applyQuaternion(car.quaternion);
-
-    car.position.addScaledVector(forward, carSpeed.current);
-
-    // Update cockpit camera
-    firstPersonCamera.update(car);
 
     renderer.render(scene, camera);
 }
 
-
 animate();
+
+
+//okay, so old game loop
+
+// function animate() {
+//     requestAnimationFrame(animate);
+
+//     // Accelerate
+//     if (keys['w']) {
+//         carSpeed.current = Math.min(
+//             carSpeed.current + carSpeed.acceleration,
+//             carSpeed.max
+//         );
+//     }  
+
+//     // Brake / reverse
+//     if (keys.s) {
+//     carSpeed.current = Math.max(
+//         carSpeed.current - carSpeed.braking,
+//         -1
+//     );
+// }
+
+//     // Steering
+//     if (keys['a']) {
+//         car.rotation.y += 0.025;
+//     }
+
+//     if (keys['d']) {
+//         car.rotation.y -= 0.025;
+//     }
+
+//     // Move in the direction the car faces
+//     const forward = new THREE.Vector3(0, 0, 1)
+//     .applyQuaternion(car.quaternion);
+
+//     car.position.addScaledVector(forward, carSpeed.current);
+
+//     // Update cockpit camera
+//     firstPersonCamera.update(car);
+
+//     renderer.render(scene, camera);
+// }
+
 
 // Raycaster for selecting positions on the circuit
 const mouse = new THREE.Vector2();

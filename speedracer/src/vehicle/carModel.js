@@ -33,7 +33,7 @@ export class CarModel {
                 const size = box.getSize(new THREE.Vector3());
 
                 // Make the car approximately 6 units long
-                const targetLength = 9;
+                const targetLength = 6;
                 const scaleFactor = targetLength / size.z;
                 
                 this.model.scale.setScalar(scaleFactor);

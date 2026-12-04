@@ -5,7 +5,7 @@ export class CameraController {
         this.camera = camera;
 
 
-        this.offset = new THREE.Vector3(0, 0.3, -0.2);
+        this.offset = new THREE.Vector3(0, 0.2, 0.1);
         this.lookOffset = new THREE.Vector3(0, 0, -20);
     }
 
