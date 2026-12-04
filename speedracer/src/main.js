@@ -1,0 +1,279 @@
+//yo dont mind the comments, im trynna learn three.js and im kinda bad at it so im leaving the comments for future purposes, enjoy! :D
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import './style.css';
+import { Track } from './track.js';
+import { START_POSITION } from './config.js';
+import { CameraController } from './cameraController.js';
+
+//scene, so im making the scene and giving it sum colour
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x080b12);
+
+//camera
+
+const camera = new THREE.PerspectiveCamera(
+  60,//fov
+  window.innerWidth / window.innerHeight,//aspect ratio
+  0.1,//newar plane
+  1000//far plane
+);
+
+//renderer
+const renderer = new THREE.WebGLRenderer({
+    antialias: true
+});
+
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.querySelector('#app').appendChild(renderer.domElement);
+
+//lighting, honestly have no clue whas going on, js reading docs and poking around
+const ambient = new THREE.HemisphereLight(
+  0xffffff, //sky color
+  0x303030, //ground color
+  2//intensity
+)
+scene.add(ambient);
+
+const SON = new THREE.DirectionalLight(0xffffff, 3);
+SON.position.set(100, 200, 100);
+scene.add(SON);//geddit, the meme lol
+
+//conrols
+const controls = new OrbitControls(camera, renderer.domElement);
+
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+
+// Allow much closer zooming
+controls.minDistance = 0.0001;
+controls.maxDistance = 10000;
+
+// Allow unrestricted zooming
+controls.zoomSpeed = 1.5;
+
+// loading the marina bay circuit
+
+let track = null;
+const loader = new GLTFLoader();
+
+loader.load(
+    '/models/marina_bay_circuit.glb',
+
+    
+      (gltf) => {
+
+          const circuit = gltf.scene;
+          scene.add(circuit);
+
+          // 1. Calculate the model's bounds
+          const bounds = new THREE.Box3().setFromObject(circuit);
+          const center = bounds.getCenter(new THREE.Vector3());
+          const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+
+          const distance = sphere.radius * 1.1;
+
+          camera.position.set(
+              center.x + distance,
+              center.y + distance * 0.7,
+              center.z + distance
+          );
+          
+
+          camera.near = 0.1;
+          camera.far = sphere.radius * 1000;
+          camera.updateProjectionMatrix();
+
+          controls.target.copy(center);
+          controls.update();
+
+          // 3. Add debugging helpers
+          const grid = new THREE.GridHelper(500, 50);
+          scene.add(grid);
+
+          const axes = new THREE.AxesHelper(100);
+          scene.add(axes);
+
+          // 4. Collect every mesh
+          const meshes = [];
+          let trackMesh = null;
+          circuit.traverse((object) => {
+              if (object.isMesh) {
+                  const id = meshes.length;
+                  meshes.push(object);
+
+                  if (id === 29) {
+                    trackMesh = object;
+
+                    console.log("TRACK GEOMETRY:", trackMesh.geometry);
+
+                    console.log(
+                        "Total vertices:",
+                        trackMesh.geometry.attributes.position.count
+                    );
+
+                    console.log(
+                        "Total triangles:",
+                        trackMesh.geometry.index
+                            ? trackMesh.geometry.index.count / 3
+                            : trackMesh.geometry.attributes.position.count / 3
+                    );
+                }
+              }
+          });
+          console.log("Track mesh:", trackMesh);
+          const wallBounds = new THREE.Box3().setFromObject(meshes[14]);
+          console.log(wallBounds.getSize(new THREE.Vector3()));
+          // 5. Mesh highlighting function
+          let highlightedMesh = null;
+          let originalMaterial = null;
+
+          window.inspectMesh = (id) => {
+
+              if (highlightedMesh) {
+                  highlightedMesh.material = originalMaterial;
+              }
+
+              const mesh = meshes[id];
+
+              if (!mesh) {
+                  console.log("Invalid mesh ID!");
+                  return;
+              }
+
+              highlightedMesh = mesh;
+              originalMaterial = mesh.material;
+
+              mesh.material = new THREE.MeshBasicMaterial({
+                  color: 0xff00ff,
+                  side: THREE.DoubleSide
+              });
+
+              const meshBounds = new THREE.Box3().setFromObject(mesh);
+              const size = meshBounds.getSize(new THREE.Vector3());
+              const meshCenter = meshBounds.getCenter(new THREE.Vector3());
+
+              console.log("Selected mesh:", id);
+              console.log("Name:", mesh.name);
+              console.log("Dimensions:", size);
+              console.log("Centre:", meshCenter);
+          };
+
+          console.log("SpeedRacer circuit initialised!");
+          console.log("Total meshes:", meshes.length);
+
+          document.querySelector('#loading').textContent =
+              'MARINA BAY LOADED';
+          document.querySelector('#loading').classList.add('hidden');
+
+        track = new Track(meshes[29], meshes[14]);
+        console.log(track.isPositionOnTrack(
+        new THREE.Vector3(275,46,117)
+        
+        ));  
+        // const roadPoint = track.findRoadPoint();
+        // track.showRoadPoint(roadPoint, scene);
+        // track.showRoadSamples(scene);
+        //-597.588274506168, y: 47.53101468220781, z: 280.366363862494
+        const startMarker = new THREE.Mesh(
+            new THREE.BoxGeometry(8,2,15),
+            new THREE.MeshBasicMaterial({ color: 0x00ff00 })
+        );
+        startMarker.position.copy(START_POSITION);
+        startMarker.position.y += 3; 
+        scene.add(startMarker); 
+
+        const car = new THREE.Group();
+        const body = new THREE.Mesh(
+            new THREE.BoxGeometry(3, 1, 6),
+            new THREE.MeshStandardMaterial({ color: 0xff0000 })
+        );
+        body.position.y = 1;
+        car.add(body);
+        car.position.copy(START_POSITION);
+        car.rotation.y = 180;
+        scene.add(car);
+
+        const firstPersonCamera = new CameraController(camera);
+        firstPersonCamera.update(car);
+
+        controls.enabled = false;
+        
+    },
+
+
+    (progress) => {
+        if (progress.total > 0) {
+            const percent = Math.round(
+                progress.loaded / progress.total * 100
+            );
+
+            document.querySelector('#loading').textContent =
+                `LOADING CIRCUIT... ${percent}%`;
+        }
+    },
+
+    (error) => {
+        console.error('Error loading circuit:', error);
+
+        document.querySelector('#loading').textContent =
+            'ERROR LOADING CIRCUIT';
+    },
+    
+);
+
+
+
+
+//okay, so game loop
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// Raycaster for selecting positions on the circuit
+const mouse = new THREE.Vector2();
+const raycaster = new THREE.Raycaster();
+
+renderer.domElement.addEventListener('click', (event) => {
+
+    // Convert mouse position to Three.js coordinates
+    const rect = renderer.domElement.getBoundingClientRect();
+
+    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(mouse, camera);
+
+    // Only select the asphalt
+    const hits = raycaster.intersectObject(track.mesh, false);
+
+    if (hits.length > 0) {
+        const point = hits[0].point;
+        const camDirection = new THREE.Vector3();
+        camera.getWorldDirection(camDirection);
+        
+        const isOnTrack = track.isPositionOnTrack(point);
+        console.log("Is on track:", isOnTrack);
+
+        console.log("START POSITION:", {
+            x: point.x,
+            y: point.y,
+            z: point.z,
+            cameraDirection: {
+                x: camDirection.x,
+                y: camDirection.y,
+                z: camDirection.z
+            }
+        });
+    }
+});
