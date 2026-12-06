@@ -1,20 +1,25 @@
+
 import * as THREE from 'three';
 
 export class CameraController {
-    constructor(camera){
+    constructor(camera) {
         this.camera = camera;
 
-
-        this.offset = new THREE.Vector3(0, 0.2, 0.1);
-        this.lookOffset = new THREE.Vector3(0, 0, -20);
+        // Position inside the cockpit
+        this.offset = new THREE.Vector3(0, 0.9, 0.4);
     }
 
-    update(car){
+    update(car) {
         const cameraOffset = this.offset.clone().applyQuaternion(car.quaternion);
+
         this.camera.position.copy(car.position).add(cameraOffset);
-        
-        const forward = new THREE.Vector3(0, -0.5, 1).applyQuaternion(car.quaternion);
-        const lookTarget = car.position.clone().add(new THREE.Vector3(0, 0.85, 0)).addScaledVector(forward, 50);
-        this.camera.lookAt(lookTarget);
+        // Get the car's forward direction
+        const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion);
+        const target = this.camera.position.clone().addScaledVector(forward, 50);
+
+        this.camera.lookAt(target);
     }
 }
+
+
+//bro ima go insaneeeeee

@@ -14,7 +14,7 @@ export class CarModel {
     load() {
         return new Promise((resolve, reject) => {
             this.loader.load(
-                '/models/cars/RB18.glb',
+                '/models/cars/RB22.glb',
 
                 (gltf) => {
                     this.model = gltf.scene;

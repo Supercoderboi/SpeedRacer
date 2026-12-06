@@ -10,15 +10,22 @@ import { VehiclePhysics } from './vehicle/VehiclePhysics.js';
 import { CarModel } from './vehicle/carModel.js';
 //scene, so im making the scene and giving it sum colour
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x080b12);
+scene.background = new THREE.Color(0x87CEEB);
+
+let freecam = false;
+const freecamSpeed = 100;
+const freecamKeys = {};
+
+const euler = new THREE.Euler(0,0,0, 'YXZ');
+
 
 //camera
 
 const camera = new THREE.PerspectiveCamera(
-  100,//fov
+  80,//fov
   window.innerWidth / window.innerHeight,//aspect ratio
   0.1,//newar plane
-  1000//far plane
+  5000//far plane
 );
 
 //renderer
@@ -94,11 +101,11 @@ loader.load(
           controls.update();
 
           // 3. Add debugging helpers
-          const grid = new THREE.GridHelper(500, 50);
-          scene.add(grid);
+        //   const grid = new THREE.GridHelper(500, 50);
+        //   scene.add(grid);
 
-          const axes = new THREE.AxesHelper(100);
-          scene.add(axes);
+        //   const axes = new THREE.AxesHelper(100);
+        //   scene.add(axes);
 
           // 4. Collect every mesh
           const meshes = [];
@@ -174,6 +181,106 @@ loader.load(
 
         track = new Track(meshes[29], meshes[14]);
         wallMesh = meshes[14];
+
+        track = new Track(meshes[29], meshes[14]);
+
+// Temporary solid-colour road overlay
+const roadOverlay = new THREE.Mesh(
+    meshes[29].geometry,
+    new THREE.MeshBasicMaterial({
+        color: 0x0000,
+        side: THREE.DoubleSide
+    })
+);
+
+roadOverlay.position.copy(meshes[29].position);
+roadOverlay.rotation.copy(meshes[29].rotation);
+roadOverlay.scale.copy(meshes[29].scale);
+roadOverlay.position.y += 0.15;
+
+scene.add(roadOverlay);
+gltf.scene.traverse((child) => {
+    if (!child.isMesh) return;
+
+    const materials = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+
+    materials.forEach((mat) => {
+        console.log({
+            mesh: child.name,
+            material: mat.name,
+            transparent: mat.transparent,
+            opacity: mat.opacity,
+            alphaTest: mat.alphaTest,
+            depthWrite: mat.depthWrite,
+            depthTest: mat.depthTest,
+            blending: mat.blending,
+            side: mat.side
+        });
+    });
+});
+circuit.traverse((obj) => {
+    if (!obj.isMesh) return;
+
+    const materials = Array.isArray(obj.material)
+        ? obj.material
+        : [obj.material];
+
+    materials.forEach((mat) => {
+        if (mat.opacity < 1) return;
+
+        // Keep opaque surfaces writing to the depth buffer
+        mat.depthWrite = true;
+
+        // Preserve texture alpha where applicable
+        if (mat.map) {
+            mat.transparent = false;
+            mat.alphaTest = 0.5;
+        } else {
+            mat.transparent = false;
+            mat.alphaTest = 0;
+        }
+
+        mat.needsUpdate = true;
+    });
+});
+const trackMaterials = Array.isArray(meshes[29].material)
+    ? meshes[29].material
+    : [meshes[29].material];
+
+trackMaterials.forEach((mat) => {
+    console.log("TRACK MATERIAL:", {
+        name: mat.name,
+        transparent: mat.transparent,
+        opacity: mat.opacity,
+        alphaTest: mat.alphaTest,
+        depthWrite: mat.depthWrite,
+        map: mat.map?.name,
+        alphaMap: mat.alphaMap?.name
+    });
+});
+
+trackMaterials.forEach((mat) => {
+    mat.alphaTest = 0;
+    mat.transparent = false;
+    mat.depthWrite = true;
+    mat.needsUpdate = true;
+});
+const asphalt = meshes[29];
+
+const asphaltMaterials = Array.isArray(asphalt.material)
+    ? asphalt.material
+    : [asphalt.material];
+
+asphaltMaterials.forEach((mat) => {
+    mat.transparent = false;
+    mat.alphaTest = 0;
+    mat.depthWrite = true;
+    mat.needsUpdate = true;
+});
+
+
         physics = new VehiclePhysics(track, wallMesh);
         console.log(track.isPositionOnTrack(
         new THREE.Vector3(275,46,117)
@@ -298,13 +405,33 @@ function animate() {
 
     const dt = clock.getDelta();
 
-    if (car && physics) {
+    if (car && physics && !freecam) {
         physics.update(car, dt);
         firstPersonCamera.update(car);
     }
 
+    // if (freecam) {
+    //     const direction = new THREE.Vector3();
+    //     camera.getWorldDirection(direction);
+
+    //     const right = new THREE.Vector3()
+    //         .crossVectors(direction, camera.up)
+    //         .normalize();
+
+    //     if (freecamKeys['KeyW']) camera.position.addScaledVector(direction, freecamSpeed * dt);
+    //     if (freecamKeys['KeyS']) camera.position.addScaledVector(direction, -freecamSpeed * dt);
+    //     if (freecamKeys['KeyA']) camera.position.addScaledVector(right, -freecamSpeed * dt);
+    //     if (freecamKeys['KeyD']) camera.position.addScaledVector(right, freecamSpeed * dt);
+
+    //     if (freecamKeys['Space']) camera.position.y += freecamSpeed * dt;
+    //     if (freecamKeys['ShiftLeft']) camera.position.y -= freecamSpeed * dt;
+    // }
+
+    // controls.update();
     renderer.render(scene, camera);
 }
+
+animate();
 
 animate();
 
@@ -389,3 +516,34 @@ renderer.domElement.addEventListener('click', (event) => {
         });
     }
 });
+
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyC' && !e.repeat) {
+        freecam = !freecam;
+
+        if (freecam) {
+            controls.enabled = true;
+
+            controls.target.copy(
+                camera.position.clone().add(
+                    camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(20)
+                )
+            );
+
+            controls.update();
+        } else {
+            controls.enabled = false;
+        }
+    }
+
+    freecamKeys[e.code] = true;
+});
+
+window.addEventListener('keyup', (e) => {
+    freecamKeys[e.code] = false;
+});
+
+window.addEventListener('keyup', (e)=> {
+    freecamKeys[e.code] = false;
+})
