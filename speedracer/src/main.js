@@ -1,14 +1,34 @@
+
 //yo dont mind the comments, im trynna learn three.js and im kinda bad at it so im leaving the comments for future purposes, enjoy! :D
+
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import './style.css';
+
 import { Track } from './track.js';
 import { START_POSITION } from './config.js';
-import { CameraController } from './cameraController.js'
+import { CameraController } from './cameraController.js';
 import { VehiclePhysics } from './vehicle/VehiclePhysics.js';
 import { CarModel } from './vehicle/carModel.js';
-//scene, so im making the scene and giving it sum colour
+
+import RAPIER from '@dimforge/rapier3d-compat';
+
+
+// Initialise Rapier
+await RAPIER.init();
+
+const physicsWorld = new RAPIER.World({
+    x: 0,
+    y: -9.81,
+    z: 0
+});
+
+physicsWorld.timestep = 1 / 60;
+
+
+// Scene, so im making the scene and giving it sum colour
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87CEEB);
 
@@ -16,19 +36,21 @@ let freecam = false;
 const freecamSpeed = 100;
 const freecamKeys = {};
 
-const euler = new THREE.Euler(0,0,0, 'YXZ');
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 
-//camera
+// Camera
 
 const camera = new THREE.PerspectiveCamera(
-  80,//fov
-  window.innerWidth / window.innerHeight,//aspect ratio
-  0.1,//newar plane
-  5000//far plane
+    80, // fov
+    window.innerWidth / window.innerHeight, // aspect ratio
+    0.1, // near plane
+    5000 // far plane
 );
 
-//renderer
+
+// Renderer
+
 const renderer = new THREE.WebGLRenderer({
     antialias: true,
     logarithmicDepthBuffer: true
@@ -38,21 +60,27 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
 document.querySelector('#app').appendChild(renderer.domElement);
 
-//lighting, honestly have no clue whas going on, js reading docs and poking around
+
+// Lighting, honestly have no clue whas going on, js reading docs and poking around
+
 const ambient = new THREE.HemisphereLight(
-  0xffffff, //sky color
-  0x303030, //ground color
-  2//intensity
-)
+    0xffffff, // sky color
+    0x303030, // ground color
+    2 // intensity
+);
+
 scene.add(ambient);
 
 const SON = new THREE.DirectionalLight(0xffffff, 3);
 SON.position.set(100, 200, 100);
-scene.add(SON);//geddit, the meme lol
+scene.add(SON); // geddit, the meme lol
 
-//conrols
+
+// Controls
+
 const controls = new OrbitControls(camera, renderer.domElement);
 
 controls.enableDamping = true;
@@ -65,57 +93,208 @@ controls.maxDistance = 10000;
 // Allow unrestricted zooming
 controls.zoomSpeed = 1.5;
 
-// loading the marina bay circuit
+
+// Game state
+
 let wallMesh = null;
 let track = null;
+
+let car = null;
+let physics = null;
+
+let circuitReady = false;
+let carReady = false;
+
+
+// Camera controller
+
+const firstPersonCamera = new CameraController(camera);
+controls.enabled = false;
+
+
+// Physics collider creation
+
+function addCircuitColliders(sourceMeshes) {
+
+    scene.updateMatrixWorld(true);
+
+    const meshes = [];
+
+    let totalVertices = 0;
+    let totalIndices = 0;
+
+    // Count geometry first so dat i can allocate typed arrays
+    for (const object of sourceMeshes) {
+
+        if (
+            !object?.isMesh ||
+            !object.geometry?.attributes?.position
+        ) {
+            continue;
+        }
+
+        const geometry = object.geometry;
+        const position = geometry.attributes.position;
+
+        const indexCount = geometry.index
+            ? geometry.index.count
+            : position.count;
+
+        const triangleIndexCount =
+            Math.floor(indexCount / 3) * 3;
+
+        if (triangleIndexCount === 0) continue;
+
+        meshes.push({
+            object,
+            triangleIndexCount
+        });
+
+        totalVertices += position.count;
+        totalIndices += triangleIndexCount;
+    }
+
+    const vertices = new Float32Array(totalVertices * 3);
+    const indices = new Uint32Array(totalIndices);
+
+    const vertex = new THREE.Vector3();
+
+    let vertexOffset = 0;
+    let indexOffset = 0;
+
+    // Transform every mesh into world coordinates
+    for (const { object, triangleIndexCount } of meshes) {
+
+        const geometry = object.geometry;
+        const position = geometry.attributes.position;
+        const index = geometry.index;
+
+        for (let i = 0; i < position.count; i++) {
+
+            vertex.fromBufferAttribute(position, i);
+            vertex.applyMatrix4(object.matrixWorld);
+
+            const offset = (vertexOffset + i) * 3;
+
+            vertices[offset] = vertex.x;
+            vertices[offset + 1] = vertex.y;
+            vertices[offset + 2] = vertex.z;
+        }
+
+        for (let i = 0; i < triangleIndexCount; i++) {
+
+            const localIndex = index
+                ? index.getX(i)
+                : i;
+
+            indices[indexOffset++] = vertexOffset + localIndex;
+        }
+
+        vertexOffset += position.count;
+    }
+
+    // One fixed body containing the collision geometry
+    const groundBody = physicsWorld.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed()
+    );
+
+    const collider = RAPIER.ColliderDesc.trimesh(
+        vertices,
+        indices
+    )
+        .setFriction(1.2)
+        .setRestitution(0);
+
+    physicsWorld.createCollider(collider, groundBody);
+
+    console.log('Circuit collision geometry created:', {
+        meshes: meshes.length,
+        vertices: totalVertices,
+        triangles: totalIndices / 3
+    });
+}
+
+
+// Start physics once both the car and circuit have loaded
+
+function tryStartPhysics() {
+
+    if (!car || !circuitReady || physics) return;
+
+    physics = new VehiclePhysics(
+        physicsWorld,
+        RAPIER,
+        car
+    );
+
+    firstPersonCamera.update(car);
+
+    console.log('RB22 physics initialised!');
+}
+
+
+// Loading the Marina Bay circuit
+
 const loader = new GLTFLoader();
 
 loader.load(
+
     '/models/marina_bay_circuit.glb',
 
-    
-      (gltf) => {
+    (gltf) => {
 
-          const circuit = gltf.scene;
-          scene.add(circuit);
+        const circuit = gltf.scene;
+        scene.add(circuit);
 
-          // 1. Calculate the model's bounds
-          const bounds = new THREE.Box3().setFromObject(circuit);
-          const center = bounds.getCenter(new THREE.Vector3());
-          const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+        // Update world transforms before generating colliders
+        circuit.updateMatrixWorld(true);
 
-          const distance = sphere.radius * 1.1;
 
-          camera.position.set(
-              center.x + distance,
-              center.y + distance * 0.7,
-              center.z + distance
-          );
-          
+        // 1. Calculate the model's bounds
 
-          camera.near = 0.1;
-          camera.far = sphere.radius * 3;
-          camera.updateProjectionMatrix();
+        const bounds = new THREE.Box3().setFromObject(circuit);
+        const center = bounds.getCenter(new THREE.Vector3());
+        const sphere = bounds.getBoundingSphere(new THREE.Sphere());
 
-          controls.target.copy(center);
-          controls.update();
+        const distance = sphere.radius * 1.1;
 
-          // 3. Add debugging helpers
-        //   const grid = new THREE.GridHelper(500, 50);
-        //   scene.add(grid);
+        camera.position.set(
+            center.x + distance,
+            center.y + distance * 0.7,
+            center.z + distance
+        );
 
-        //   const axes = new THREE.AxesHelper(100);
-        //   scene.add(axes);
+        camera.near = 0.1;
+        camera.far = sphere.radius * 3;
+        camera.updateProjectionMatrix();
 
-          // 4. Collect every mesh
-          const meshes = [];
-          let trackMesh = null;
-          circuit.traverse((object) => {
-              if (object.isMesh) {
-                  const id = meshes.length;
-                  meshes.push(object);
+        controls.target.copy(center);
+        controls.update();
 
-                  if (id === 29) {
+
+        // 3. Add debugging helpers
+
+        // const grid = new THREE.GridHelper(500, 50);
+        // scene.add(grid);
+
+        // const axes = new THREE.AxesHelper(100);
+        // scene.add(axes);
+
+
+        // 4. Collect every mesh
+
+        const meshes = [];
+        let trackMesh = null;
+
+        circuit.traverse((object) => {
+
+            if (object.isMesh) {
+
+                const id = meshes.length;
+                meshes.push(object);
+
+                if (id === 29) {
+
                     trackMesh = object;
 
                     console.log("TRACK GEOMETRY:", trackMesh.geometry);
@@ -132,172 +311,222 @@ loader.load(
                             : trackMesh.geometry.attributes.position.count / 3
                     );
                 }
-              }
-          });
-          console.log("Track mesh:", trackMesh);
-          const wallBounds = new THREE.Box3().setFromObject(meshes[14]);
-          console.log(wallBounds.getSize(new THREE.Vector3()));
-          // 5. Mesh highlighting function
-          let highlightedMesh = null;
-          let originalMaterial = null;
+            }
+        });
 
-          window.inspectMesh = (id) => {
+        console.log("Track mesh:", trackMesh);
 
-              if (highlightedMesh) {
-                  highlightedMesh.material = originalMaterial;
-              }
+        const wallBounds = new THREE.Box3().setFromObject(meshes[14]);
+        console.log(wallBounds.getSize(new THREE.Vector3()));
 
-              const mesh = meshes[id];
 
-              if (!mesh) {
-                  console.log("Invalid mesh ID!");
-                  return;
-              }
+        // 5. Mesh highlighting function
 
-              highlightedMesh = mesh;
-              originalMaterial = mesh.material;
+        let highlightedMesh = null;
+        let originalMaterial = null;
 
-              mesh.material = new THREE.MeshBasicMaterial({
-                  color: 0xff00ff,
-                  side: THREE.DoubleSide
-              });
+        window.inspectMesh = (id) => {
 
-              const meshBounds = new THREE.Box3().setFromObject(mesh);
-              const size = meshBounds.getSize(new THREE.Vector3());
-              const meshCenter = meshBounds.getCenter(new THREE.Vector3());
+            if (highlightedMesh) {
+                highlightedMesh.material = originalMaterial;
+            }
 
-              console.log("Selected mesh:", id);
-              console.log("Name:", mesh.name);
-              console.log("Dimensions:", size);
-              console.log("Centre:", meshCenter);
-          };
+            const mesh = meshes[id];
 
-          console.log("SpeedRacer circuit initialised!");
-          console.log("Total meshes:", meshes.length);
+            if (!mesh) {
+                console.log("Invalid mesh ID!");
+                return;
+            }
 
-          document.querySelector('#loading').textContent =
-              'MARINA BAY LOADED';
-          document.querySelector('#loading').classList.add('hidden');
+            highlightedMesh = mesh;
+            originalMaterial = mesh.material;
+
+            mesh.material = new THREE.MeshBasicMaterial({
+                color: 0xff00ff,
+                side: THREE.DoubleSide
+            });
+
+            const meshBounds = new THREE.Box3().setFromObject(mesh);
+            const size = meshBounds.getSize(new THREE.Vector3());
+            const meshCenter = meshBounds.getCenter(new THREE.Vector3());
+
+            console.log("Selected mesh:", id);
+            console.log("Name:", mesh.name);
+            console.log("Dimensions:", size);
+            console.log("Centre:", meshCenter);
+        };
+
+
+        console.log("SpeedRacer circuit initialised!");
+        console.log("Total meshes:", meshes.length);
+
+        document.querySelector('#loading').textContent =
+            'MARINA BAY LOADED';
+
+        document.querySelector('#loading').classList.add('hidden');
+
+
+        // Identify the road and wall meshes
 
         track = new Track(meshes[29], meshes[14]);
         wallMesh = meshes[14];
 
-        track = new Track(meshes[29], meshes[14]);
 
-// Temporary solid-colour road overlay
-const roadOverlay = new THREE.Mesh(
-    meshes[29].geometry,
-    new THREE.MeshBasicMaterial({
-        color: 0x0000,
-        side: THREE.DoubleSide
-    })
-);
+        // Temporary solid-colour road overlay
 
-roadOverlay.position.copy(meshes[29].position);
-roadOverlay.rotation.copy(meshes[29].rotation);
-roadOverlay.scale.copy(meshes[29].scale);
-roadOverlay.position.y += 0.15;
+        const roadOverlay = new THREE.Mesh(
+            meshes[29].geometry,
+            new THREE.MeshBasicMaterial({
+                color: 0x0000,
+                side: THREE.DoubleSide
+            })
+        );
 
-scene.add(roadOverlay);
-gltf.scene.traverse((child) => {
-    if (!child.isMesh) return;
+        roadOverlay.position.copy(meshes[29].position);
+        roadOverlay.rotation.copy(meshes[29].rotation);
+        roadOverlay.scale.copy(meshes[29].scale);
+        roadOverlay.position.y += 0.15;
 
-    const materials = Array.isArray(child.material)
-        ? child.material
-        : [child.material];
+        scene.add(roadOverlay);
 
-    materials.forEach((mat) => {
-        console.log({
-            mesh: child.name,
-            material: mat.name,
-            transparent: mat.transparent,
-            opacity: mat.opacity,
-            alphaTest: mat.alphaTest,
-            depthWrite: mat.depthWrite,
-            depthTest: mat.depthTest,
-            blending: mat.blending,
-            side: mat.side
+
+        // Log all material properties
+
+        gltf.scene.traverse((child) => {
+
+            if (!child.isMesh) return;
+
+            const materials = Array.isArray(child.material)
+                ? child.material
+                : [child.material];
+
+            materials.forEach((mat) => {
+
+                console.log({
+                    mesh: child.name,
+                    material: mat.name,
+                    transparent: mat.transparent,
+                    opacity: mat.opacity,
+                    alphaTest: mat.alphaTest,
+                    depthWrite: mat.depthWrite,
+                    depthTest: mat.depthTest,
+                    blending: mat.blending,
+                    side: mat.side
+                });
+            });
         });
-    });
-});
-circuit.traverse((obj) => {
-    if (!obj.isMesh) return;
 
-    const materials = Array.isArray(obj.material)
-        ? obj.material
-        : [obj.material];
 
-    materials.forEach((mat) => {
-        if (mat.opacity < 1) return;
+        // Fix material transparency and depth writing
 
-        // Keep opaque surfaces writing to the depth buffer
-        mat.depthWrite = true;
+        circuit.traverse((obj) => {
 
-        // Preserve texture alpha where applicable
-        if (mat.map) {
+            if (!obj.isMesh) return;
+
+            const materials = Array.isArray(obj.material)
+                ? obj.material
+                : [obj.material];
+
+            materials.forEach((mat) => {
+
+                if (mat.opacity < 1) return;
+
+                // Keep opaque surfaces writing to the depth buffer
+                mat.depthWrite = true;
+
+                // Preserve texture alpha where applicable
+                if (mat.map) {
+                    mat.transparent = false;
+                    mat.alphaTest = 0.5;
+                } else {
+                    mat.transparent = false;
+                    mat.alphaTest = 0;
+                }
+
+                mat.needsUpdate = true;
+            });
+        });
+
+
+        // Inspect track materials
+
+        const trackMaterials = Array.isArray(meshes[29].material)
+            ? meshes[29].material
+            : [meshes[29].material];
+
+        trackMaterials.forEach((mat) => {
+
+            console.log("TRACK MATERIAL:", {
+                name: mat.name,
+                transparent: mat.transparent,
+                opacity: mat.opacity,
+                alphaTest: mat.alphaTest,
+                depthWrite: mat.depthWrite,
+                map: mat.map?.name,
+                alphaMap: mat.alphaMap?.name
+            });
+        });
+
+
+        // Apply track material fixes
+
+        trackMaterials.forEach((mat) => {
+
+            mat.alphaTest = 0;
             mat.transparent = false;
-            mat.alphaTest = 0.5;
-        } else {
+            mat.depthWrite = true;
+            mat.needsUpdate = true;
+        });
+
+
+        const asphalt = meshes[29];
+
+        const asphaltMaterials = Array.isArray(asphalt.material)
+            ? asphalt.material
+            : [asphalt.material];
+
+        asphaltMaterials.forEach((mat) => {
+
             mat.transparent = false;
             mat.alphaTest = 0;
-        }
-
-        mat.needsUpdate = true;
-    });
-});
-const trackMaterials = Array.isArray(meshes[29].material)
-    ? meshes[29].material
-    : [meshes[29].material];
-
-trackMaterials.forEach((mat) => {
-    console.log("TRACK MATERIAL:", {
-        name: mat.name,
-        transparent: mat.transparent,
-        opacity: mat.opacity,
-        alphaTest: mat.alphaTest,
-        depthWrite: mat.depthWrite,
-        map: mat.map?.name,
-        alphaMap: mat.alphaMap?.name
-    });
-});
-
-trackMaterials.forEach((mat) => {
-    mat.alphaTest = 0;
-    mat.transparent = false;
-    mat.depthWrite = true;
-    mat.needsUpdate = true;
-});
-const asphalt = meshes[29];
-
-const asphaltMaterials = Array.isArray(asphalt.material)
-    ? asphalt.material
-    : [asphalt.material];
-
-asphaltMaterials.forEach((mat) => {
-    mat.transparent = false;
-    mat.alphaTest = 0;
-    mat.depthWrite = true;
-    mat.needsUpdate = true;
-});
+            mat.depthWrite = true;
+            mat.needsUpdate = true;
+        });
 
 
-        physics = new VehiclePhysics(track, wallMesh);
-        console.log(track.isPositionOnTrack(
-        new THREE.Vector3(275,46,117)
-    ));
-    
-    
+        // Create Rapier colliders for road and walls only
+
+        addCircuitColliders([
+            track.mesh,
+            track.wallMesh
+        ]);
+
+        circuitReady = true;
+
+        console.log(
+            track.isPositionOnTrack(
+                new THREE.Vector3(275, 46, 117)
+            )
+        );
+
+
         // const roadPoint = track.findRoadPoint();
         // track.showRoadPoint(roadPoint, scene);
         // track.showRoadSamples(scene);
-        //-597.588274506168, y: 47.53101468220781, z: 280.366363862494
-        
-        
+
+        // -597.588274506168, y: 47.53101468220781, z: 280.366363862494
+
+
+        // Start physics if the car has already loaded
+        tryStartPhysics();
+
     },
 
 
     (progress) => {
+
         if (progress.total > 0) {
+
             const percent = Math.round(
                 progress.loaded / progress.total * 100
             );
@@ -307,17 +536,20 @@ asphaltMaterials.forEach((mat) => {
         }
     },
 
+
     (error) => {
+
         console.error('Error loading circuit:', error);
 
         document.querySelector('#loading').textContent =
             'ERROR LOADING CIRCUIT';
-    },
-    
+    }
+
 );
 
 
-//testing code
+// Testing code
+
 // const startMarker = new THREE.Mesh(
 //     new THREE.BoxGeometry(8, 2, 15),
 //     new THREE.MeshBasicMaterial({ color: 0x00ff00 })
@@ -327,116 +559,108 @@ asphaltMaterials.forEach((mat) => {
 // startMarker.position.y += 3;
 // scene.add(startMarker);
 
+
 // Load the Red Bull
-// const carLoader = new CarModel(scene);
-
-// let car = null;
-
-// carLoader.load().then((model) => {
-//     car = model;
-
-//     // Position the car
-//     car.position.copy(START_POSITION);
-//     car.rotation.y = 0;
-
-//     // Align the bottom of the car with the track
-//     const box = new THREE.Box3().setFromObject(car);
-//     car.position.y += START_POSITION.y - box.min.y;
-
-//     // Update camera
-//     firstPersonCamera.update(car);
-// });
-
-// const firstPersonCamera = new CameraController(camera);
-
-// controls.enabled = false;
-//         // Car movement variables
-// const carSpeed = {
-//     current: 0,
-//     acceleration: 0.15,
-//     max: 3,
-//     braking: 0.25
-// };
-
-// const keys = {};
-
-// window.addEventListener('keydown', (e) => {
-//     keys[e.key.toLowerCase()] = true;
-// });
-
-// window.addEventListener('keyup', (e) => {
-//     keys[e.key.toLowerCase()] = false;
-// });
-
-//heres the new code with the vehicle phys
-
-const firstPersonCamera = new CameraController(camera);
-
-controls.enabled = false;
 
 const carLoader = new CarModel(scene);
 
-let car = null;
-let physics = null;
-
 carLoader.load().then((model) => {
+
     car = model;
 
+    // Position the car
     car.position.copy(START_POSITION);
     car.rotation.y = 0;
 
-    // Align the bottom of the car with the road
+    // Align the bottom of the car with the track
     const box = new THREE.Box3().setFromObject(car);
-    car.position.y += START_POSITION.y - box.min.y;
 
+    car.position.y += START_POSITION.y - box.min.y + 0.2;
 
-    
-
+    // Update camera
     firstPersonCamera.update(car);
 
-    console.log('RB18 ready for racing!');
+    console.log('RB22 ready for racing!');
+
+    carReady = true;
+
+    // Start physics if the circuit has already loaded
+    tryStartPhysics();
+
+}).catch((error) => {
+
+    console.error('Car loading failed:', error);
+
 });
 
-// new Animation loop
+
+// New animation loop
+
 const clock = new THREE.Clock();
 
 function animate() {
+
     requestAnimationFrame(animate);
 
     const dt = clock.getDelta();
 
-    if (car && physics && !freecam) {
+    if (car && physics) {
+
+        // Physics should keep running even in freecam
         physics.update(car, dt);
-        firstPersonCamera.update(car);
+
+        if (!freecam) {
+            firstPersonCamera.update(car);
+        }
     }
 
-    // if (freecam) {
-    //     const direction = new THREE.Vector3();
-    //     camera.getWorldDirection(direction);
 
-    //     const right = new THREE.Vector3()
-    //         .crossVectors(direction, camera.up)
-    //         .normalize();
+    // Freecam movement
 
-    //     if (freecamKeys['KeyW']) camera.position.addScaledVector(direction, freecamSpeed * dt);
-    //     if (freecamKeys['KeyS']) camera.position.addScaledVector(direction, -freecamSpeed * dt);
-    //     if (freecamKeys['KeyA']) camera.position.addScaledVector(right, -freecamSpeed * dt);
-    //     if (freecamKeys['KeyD']) camera.position.addScaledVector(right, freecamSpeed * dt);
+    if (freecam) {
 
-    //     if (freecamKeys['Space']) camera.position.y += freecamSpeed * dt;
-    //     if (freecamKeys['ShiftLeft']) camera.position.y -= freecamSpeed * dt;
-    // }
+        const direction = new THREE.Vector3();
+        camera.getWorldDirection(direction);
 
-    // controls.update();
+        const right = new THREE.Vector3()
+            .crossVectors(direction, camera.up)
+            .normalize();
+
+        if (freecamKeys['KeyW']) {
+            camera.position.addScaledVector(direction, freecamSpeed * dt);
+        }
+
+        if (freecamKeys['KeyS']) {
+            camera.position.addScaledVector(direction, -freecamSpeed * dt);
+        }
+
+        if (freecamKeys['KeyA']) {
+            camera.position.addScaledVector(right, -freecamSpeed * dt);
+        }
+
+        if (freecamKeys['KeyD']) {
+            camera.position.addScaledVector(right, freecamSpeed * dt);
+        }
+
+        if (freecamKeys['Space']) {
+            camera.position.y += freecamSpeed * dt;
+        }
+
+        if (freecamKeys['ShiftLeft']) {
+            camera.position.y -= freecamSpeed * dt;
+        }
+
+        controls.update();
+    }
+
+
     renderer.render(scene, camera);
 }
 
 animate();
 
-animate();
 
-
-//okay, so old game loop
+// Okay, so old game loop
 
 // function animate() {
 //     requestAnimationFrame(animate);
@@ -447,15 +671,15 @@ animate();
 //             carSpeed.current + carSpeed.acceleration,
 //             carSpeed.max
 //         );
-//     }  
+//     }
 
 //     // Brake / reverse
 //     if (keys.s) {
-//     carSpeed.current = Math.max(
-//         carSpeed.current - carSpeed.braking,
-//         -1
-//     );
-// }
+//         carSpeed.current = Math.max(
+//             carSpeed.current - carSpeed.braking,
+//             -1
+//         );
+//     }
 
 //     // Steering
 //     if (keys['a']) {
@@ -468,7 +692,7 @@ animate();
 
 //     // Move in the direction the car faces
 //     const forward = new THREE.Vector3(0, 0, 1)
-//     .applyQuaternion(car.quaternion);
+//         .applyQuaternion(car.quaternion);
 
 //     car.position.addScaledVector(forward, carSpeed.current);
 
@@ -480,10 +704,14 @@ animate();
 
 
 // Raycaster for selecting positions on the circuit
+
 const mouse = new THREE.Vector2();
 const raycaster = new THREE.Raycaster();
 
 renderer.domElement.addEventListener('click', (event) => {
+
+    // Make sure the circuit has loaded
+    if (!track) return;
 
     // Convert mouse position to Three.js coordinates
     const rect = renderer.domElement.getBoundingClientRect();
@@ -497,17 +725,21 @@ renderer.domElement.addEventListener('click', (event) => {
     const hits = raycaster.intersectObject(track.mesh, false);
 
     if (hits.length > 0) {
+
         const point = hits[0].point;
+
         const camDirection = new THREE.Vector3();
         camera.getWorldDirection(camDirection);
-        
+
         const isOnTrack = track.isPositionOnTrack(point);
+
         console.log("Is on track:", isOnTrack);
 
         console.log("START POSITION:", {
             x: point.x,
             y: point.y,
             z: point.z,
+
             cameraDirection: {
                 x: camDirection.x,
                 y: camDirection.y,
@@ -518,21 +750,30 @@ renderer.domElement.addEventListener('click', (event) => {
 });
 
 
+// Freecam toggle
+
 window.addEventListener('keydown', (e) => {
+
     if (e.code === 'KeyC' && !e.repeat) {
+
         freecam = !freecam;
 
         if (freecam) {
+
             controls.enabled = true;
 
             controls.target.copy(
                 camera.position.clone().add(
-                    camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(20)
+                    camera.getWorldDirection(
+                        new THREE.Vector3()
+                    ).multiplyScalar(20)
                 )
             );
 
             controls.update();
+
         } else {
+
             controls.enabled = false;
         }
     }
@@ -544,6 +785,22 @@ window.addEventListener('keyup', (e) => {
     freecamKeys[e.code] = false;
 });
 
-window.addEventListener('keyup', (e)=> {
-    freecamKeys[e.code] = false;
-})
+window.addEventListener('blur', () => {
+    for (const key in freecamKeys) {
+        freecamKeys[key] = false;
+    }
+});
+
+
+// Resize handling
+
+window.addEventListener('resize', () => {
+
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+});
