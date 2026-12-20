@@ -118,99 +118,89 @@ function addCircuitColliders(sourceMeshes) {
 
     scene.updateMatrixWorld(true);
 
-    const meshes = [];
+    // One static physics body for the entire circuit
+    const groundBody = physicsWorld.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed()
+    );
 
-    let totalVertices = 0;
-    let totalIndices = 0;
+    let colliderCount = 0;
+    let triangleCount = 0;
 
-    // Count geometry first so dat i can allocate typed arrays
-    for (const object of sourceMeshes) {
+    sourceMeshes.forEach((object, id) => {
 
         if (
-            !object?.isMesh ||
-            !object.geometry?.attributes?.position
+            !object.isMesh ||
+            !object.geometry ||
+            !object.geometry.attributes.position
         ) {
-            continue;
+            return;
         }
-
-        const geometry = object.geometry;
-        const position = geometry.attributes.position;
-
-        const indexCount = geometry.index
-            ? geometry.index.count
-            : position.count;
-
-        const triangleIndexCount =
-            Math.floor(indexCount / 3) * 3;
-
-        if (triangleIndexCount === 0) continue;
-
-        meshes.push({
-            object,
-            triangleIndexCount
-        });
-
-        totalVertices += position.count;
-        totalIndices += triangleIndexCount;
-    }
-
-    const vertices = new Float32Array(totalVertices * 3);
-    const indices = new Uint32Array(totalIndices);
-
-    const vertex = new THREE.Vector3();
-
-    let vertexOffset = 0;
-    let indexOffset = 0;
-
-    // Transform every mesh into world coordinates
-    for (const { object, triangleIndexCount } of meshes) {
 
         const geometry = object.geometry;
         const position = geometry.attributes.position;
         const index = geometry.index;
 
-        for (let i = 0; i < position.count; i++) {
+        const vertexCount = position.count;
+
+        const indexCount = index
+            ? index.count
+            : vertexCount;
+
+        const usableIndexCount =
+            Math.floor(indexCount / 3) * 3;
+
+        if (usableIndexCount === 0) return;
+
+        // Convert the mesh vertices into world coordinates
+        const vertices = new Float32Array(vertexCount * 3);
+
+        const vertex = new THREE.Vector3();
+
+        for (let i = 0; i < vertexCount; i++) {
 
             vertex.fromBufferAttribute(position, i);
+
             vertex.applyMatrix4(object.matrixWorld);
 
-            const offset = (vertexOffset + i) * 3;
-
-            vertices[offset] = vertex.x;
-            vertices[offset + 1] = vertex.y;
-            vertices[offset + 2] = vertex.z;
+            vertices[i * 3] = vertex.x;
+            vertices[i * 3 + 1] = vertex.y;
+            vertices[i * 3 + 2] = vertex.z;
         }
 
-        for (let i = 0; i < triangleIndexCount; i++) {
+        // Copy triangle indices
+        const indices = new Uint32Array(usableIndexCount);
 
-            const localIndex = index
-                ? index.getX(i)
-                : i;
-
-            indices[indexOffset++] = vertexOffset + localIndex;
+        for (let i = 0; i < usableIndexCount; i++) {
+            indices[i] = index ? index.getX(i) : i;
         }
 
-        vertexOffset += position.count;
-    }
+        // Create an individual collider
+        const colliderDesc = RAPIER.ColliderDesc.trimesh(
+            vertices,
+            indices
+        )
+            .setFriction(1.2)
+            .setRestitution(0);
 
-    // One fixed body containing the collision geometry
-    const groundBody = physicsWorld.createRigidBody(
-        RAPIER.RigidBodyDesc.fixed()
-    );
+        physicsWorld.createCollider(
+            colliderDesc,
+            groundBody
+        );
 
-    const collider = RAPIER.ColliderDesc.trimesh(
-        vertices,
-        indices
-    )
-        .setFriction(1.2)
-        .setRestitution(0);
+        colliderCount++;
+        triangleCount += usableIndexCount / 3;
 
-    physicsWorld.createCollider(collider, groundBody);
+        if (id === 29) {
+            console.log("ROAD COLLIDER CREATED", {
+                vertices: vertexCount,
+                triangles: usableIndexCount / 3
+            });
+        }
+    });
 
-    console.log('Circuit collision geometry created:', {
-        meshes: meshes.length,
-        vertices: totalVertices,
-        triangles: totalIndices / 3
+    console.log("CIRCUIT COLLIDERS READY", {
+        colliders: colliderCount,
+        triangles: triangleCount
     });
 }
 
@@ -494,12 +484,74 @@ loader.load(
         });
 
 
-        // Create Rapier colliders for road and walls only
+        // Create Rapier colliders for entire circuit, ima regret dis :Cry:
 
-        addCircuitColliders([
-            track.mesh,
-            track.wallMesh
-        ]);
+        addCircuitColliders(meshes);
+
+        // Test whether Rapier can detect the road at the starting position
+// Refresh Rapier's collision query data
+physicsWorld.step()
+
+console.log("Collider count:", physicsWorld.colliders.len());
+console.log("Rigid body count:", physicsWorld.bodies.len());
+
+// Test the road
+const testRay = new RAPIER.Ray(
+    {
+        x: START_POSITION.x,
+        y: START_POSITION.y + 50,
+        z: START_POSITION.z
+    },
+    {
+        x: 0,
+        y: -1,
+        z: 0
+    }
+);
+
+const hit = physicsWorld.castRay(testRay, 100, true);
+
+console.log("ROAD COLLISION TEST:", hit);
+
+if (hit) {
+    console.log("Distance:", hit.timeOfImpact);
+}
+
+
+// Test multiple points around the starting position
+
+const offsets = [
+    [0, 0],
+    [2, 0],
+    [-2, 0],
+    [0, 2],
+    [0, -2],
+    [5, 5],
+    [-5, -5],
+    [10, 0],
+    [-10, 0]
+];
+
+console.log("=== ROAD COLLISION GRID ===");
+
+offsets.forEach(([x, z]) => {
+
+    const ray = new RAPIER.Ray(
+        {
+            x: START_POSITION.x + x,
+            y: START_POSITION.y + 50,
+            z: START_POSITION.z + z
+        },
+        { x: 0, y: -1, z: 0 }
+    );
+
+    const hit = physicsWorld.castRay(ray, 100, true);
+
+    console.log(
+        `Offset (${x}, ${z}):`,
+        hit ? `HIT at ${hit.timeOfImpact}` : "MISS"
+    );
+});
 
         circuitReady = true;
 

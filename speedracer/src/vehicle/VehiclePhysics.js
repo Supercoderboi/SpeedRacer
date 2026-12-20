@@ -46,19 +46,61 @@ export class VehiclePhysics {
             y: car.quaternion.y,
             z: car.quaternion.z,
             w: car.quaternion.w
-        }).setLinearDamping(0.5).setAngularDamping(5);
+        }).setLinearDamping(0.15).setAngularDamping(2);
 
         this.body = this.world.createRigidBody(bodyDesc);
 
         //approx the car with a box collider
+        this.chasisHalf = new THREE.Vector3(
+            Math.max(half.x * 0.85, 0.5),
+            Math.max(half.y, 0.25),
+            Math.max(half.z * 0.85, 1)
+        );
 
-        const colliderDesc = RAPIER.ColliderDesc.cuboid(
-            Math.max(half.x, 0.5),
-            Math.max(half.y, 0.3),
-            Math.max(half.z,1)
-        ).setTranslation(offset.x, offset.y, offset.z).setMass(770).setFriction(0.3).setRestitution(0);
+        this.chasisOffset = offset.clone();
 
-        this.world.createCollider(colliderDesc, this.body);
+
+        // const colliderDesc = RAPIER.ColliderDesc.cuboid(
+        //     this.chasisHalf.x,
+        //     this.chasisHalf.y,
+        //     this.chasisHalf.z
+        // ).setTranslation(
+        //     this.chasisOffset.x,
+        //     this.chasisOffset.y,
+        //     this.chasisOffset.z
+        // ).setMass(770).setFriction(1).setRestitution(0);
+
+        // this.world.createCollider(colliderDesc, this.body);
+        
+        this.body.setAdditionalMass(770, true);
+
+
+        //i believe that i could make suspension fr this shii, (writing dis the say before ma math exam XD)
+
+        //suspension mounting pos
+        const wheelX = half.x*0.72;
+        const wheelZ = half.z*0.72;
+        const wheelY = this.chasisOffset.y - this.chasisHalf.y + 0.05;
+
+        this.wheels = [
+            new THREE.Vector3(-wheelX, wheelY, -wheelZ),
+            new THREE.Vector3(wheelX, wheelY, -wheelZ),
+            new THREE.Vector3(-wheelX,wheelY,wheelZ),
+            new THREE.Vector3(wheelX,wheelY,wheelZ)
+        ];
+
+        //suspension tuning (this shii is js like physical, there wont be any visual changes)
+        this.restLength = 0.65;
+        this.maxSuspensionLength = 1.1;
+
+        this.springStrength = 8000;
+        this.springDamping = 1400;
+        this.maxSpringForce = 5000;
+
+        //tyre grip
+        this.grip = 5;
+        this.groundedWheels =0;
+
 
         //hokay, controls now
 
@@ -81,8 +123,128 @@ export class VehiclePhysics {
 
     }
 
+    
+updateSuspension(dt) {
+    const rotation = this.body.rotation();
+
+    const quaternion = new THREE.Quaternion(
+        rotation.x,
+        rotation.y,
+        rotation.z,
+        rotation.w
+    );
+
+    const down = new THREE.Vector3(0, -1, 0)
+        .applyQuaternion(quaternion);
+
+    const bodyPosition = this.body.translation();
+    const linearVelocity = this.body.linvel();
+    const angularVelocity = this.body.angvel();
+
+    const linear = new THREE.Vector3(
+        linearVelocity.x,
+        linearVelocity.y,
+        linearVelocity.z
+    );
+
+    const angular = new THREE.Vector3(
+        angularVelocity.x,
+        angularVelocity.y,
+        angularVelocity.z
+    );
+
+    this.groundedWheels = 0;
+
+    for (const wheel of this.wheels) {
+        const worldWheel = wheel.clone()
+            .applyQuaternion(quaternion)
+            .add(new THREE.Vector3(
+                bodyPosition.x,
+                bodyPosition.y,
+                bodyPosition.z
+            ));
+
+        const ray = new this.RAPIER.Ray(
+            {
+                x: worldWheel.x,
+                y: worldWheel.y,
+                z: worldWheel.z
+            },
+            {
+                x: down.x,
+                y: down.y,
+                z: down.z
+            }
+        );
+
+        const hit = this.world.castRayAndGetNormal(
+            ray,
+            this.maxSuspensionLength,
+            true,
+            undefined,
+            undefined,
+            undefined,
+            this.body
+        );
+
+        if (!hit) continue;
+
+        const distance = hit.timeOfImpact;
+
+        if (distance > this.restLength) continue;
+
+        this.groundedWheels++;
+
+        const compression = this.restLength - distance;
+
+        // Calculate velocity at the wheel mounting point.
+        const radius = worldWheel.clone().sub(
+            new THREE.Vector3(
+                bodyPosition.x,
+                bodyPosition.y,
+                bodyPosition.z
+            )
+        );
+
+        const pointVelocity = linear.clone().add(
+            angular.clone().cross(radius)
+        );
+
+        const suspensionVelocity = pointVelocity.dot(down);
+
+        // Spring + damper.
+        let springForce =
+            compression * this.springStrength +
+            suspensionVelocity * this.springDamping;
+
+        springForce = THREE.MathUtils.clamp(
+            springForce,
+            0,
+            this.maxSpringForce
+        );
+
+        const impulse = {
+            x: -down.x * springForce * dt,
+            y: -down.y * springForce * dt,
+            z: -down.z * springForce * dt
+        };
+
+        this.body.applyImpulseAtPoint(
+            impulse,
+            {
+                x: worldWheel.x,
+                y: worldWheel.y,
+                z: worldWheel.z
+            },
+            true
+        );
+    }
+}
+
+
     applyControls(dt) {
         const velocity = this.body.linvel();
+       
         const rotation = this.body.rotation();
 
         const quaternion = new THREE.Quaternion(
@@ -148,7 +310,6 @@ export class VehiclePhysics {
             }
         }
 
-        // Steering torques
         // Steering and tyre grip
 
         const steer =
@@ -200,6 +361,7 @@ export class VehiclePhysics {
         this.accumulator += Math.min(deltaTime, 0.1);
 
         while (this.accumulator >= this.fixedDt) {
+            this.updateSuspension(this.fixedDt);
             this.applyControls(this.fixedDt);
             this.world.step();
 
