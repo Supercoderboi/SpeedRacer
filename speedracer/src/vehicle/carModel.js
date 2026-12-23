@@ -12,7 +12,7 @@ const WHEEL_CENTERS = [
 ];
 
 
-function splitWheelMesh(source, wheelCenters) {
+function splitWheelMesh(source, wheelCenters, overrideCenters = null) {
     source.updateMatrix();
 
     // Convert the original geometry into the parent's coordinate space.
@@ -64,9 +64,10 @@ function splitWheelMesh(source, wheelCenters) {
         buckets[closest].push(ia, ib, ic);
     }
 
-    return buckets.map((indices, wheelIndex) => {
+    const computedCenters = [];
+
+    const meshes = buckets.map((indices, wheelIndex) => {
         const newGeometry = new THREE.BufferGeometry();
-        const pivot = centers[wheelIndex];
 
         for (const [name, attribute] of Object.entries(
             geometry.attributes
@@ -80,15 +81,8 @@ function splitWheelMesh(source, wheelCenters) {
 
             indices.forEach((vertexIndex, i) => {
                 for (let j = 0; j < itemSize; j++) {
-                    let value = sourceArray[
-                        vertexIndex * itemSize + j
-                    ];
-
-                    if (name === 'position' && j < 3) {
-                        value -= pivot.getComponent(j);
-                    }
-
-                    newArray[i * itemSize + j] = value;
+                    newArray[i * itemSize + j] =
+                        sourceArray[vertexIndex * itemSize + j];
                 }
             });
 
@@ -102,6 +96,19 @@ function splitWheelMesh(source, wheelCenters) {
             );
         }
 
+        // Compute the true center of the wheel (or reuse the tyre's center for the rim)
+        let pivot;
+        if (overrideCenters) {
+            pivot = overrideCenters[wheelIndex].clone();
+        } else {
+            newGeometry.computeBoundingBox();
+            pivot = newGeometry.boundingBox.getCenter(new THREE.Vector3());
+        }
+
+        computedCenters.push(pivot);
+
+        // Center vertices around the exact pivot
+        newGeometry.translate(-pivot.x, -pivot.y, -pivot.z);
         newGeometry.computeBoundingSphere();
 
         const mesh = new THREE.Mesh(
@@ -115,6 +122,8 @@ function splitWheelMesh(source, wheelCenters) {
 
         return mesh;
     });
+
+    return { meshes, centers: computedCenters };
 }
 
 
@@ -128,135 +137,119 @@ export class CarModel {
     }
 
     load() {
-        return new Promise((resolve, reject) => {
-            this.loader.load(
-                '/models/cars/RB22.glb',
+    return new Promise((resolve, reject) => {
+        this.loader.load(
+            '/models/cars/RB22.glb',
 
-                (gltf) => {
-                    this.model = gltf.scene;
+            (gltf) => {
+                this.model = gltf.scene;
 
-                    this.model.traverse((object) => {
-                        if (object.isMesh) {
-                            object.castShadow = true;
-                            object.receiveShadow = true;
-                        }
-                    });
+                this.model.traverse((object) => {
+                    if (object.isMesh) {
+                        object.castShadow = true;
+                        object.receiveShadow = true;
+                    }
+                });
 
-                    this.scene.add(this.model);
+                this.scene.add(this.model);
 
-                    console.log('RB22 loaded!');
+                console.log('RB22 loaded!');
 
-                    const box = new THREE.Box3().setFromObject(
-                        this.model
-                    );
+                const box = new THREE.Box3().setFromObject(
+                    this.model
+                );
 
-                    const size = box.getSize(new THREE.Vector3());
+                const size = box.getSize(new THREE.Vector3());
 
-                    const targetLength = 6;
-                    const scaleFactor = targetLength / size.z;
+                const targetLength = 6;
+                const scaleFactor = targetLength / size.z;
 
-                    this.model.scale.setScalar(scaleFactor);
+                this.model.scale.setScalar(scaleFactor);
 
-                    console.log('Scale factor:', scaleFactor);
+                console.log('Scale factor:', scaleFactor);
 
-                    // Find the original wheel meshes.
-                    let tyreSource = null;
-                    let rimSource = null;
+                // Find the original wheel meshes.
+                let tyreSource = null;
+                let rimSource = null;
 
-                    this.model.traverse((object) => {
-                        if (object.name === 'mesh_9') {
-                            rimSource = object;
-                        }
-
-                        if (object.name === 'mesh_10') {
-                            tyreSource = object;
-                        }
-                    });
-
-                    if (!tyreSource || !rimSource) {
-                        reject(new Error('Wheel meshes not found'));
-                        return;
+                this.model.traverse((object) => {
+                    if (object.name === 'mesh_9') {
+                        rimSource = object;
                     }
 
-                    const tyreParts = splitWheelMesh(
-                        tyreSource,
-                        WHEEL_CENTERS
-                    );
-
-                    const rimParts = splitWheelMesh(
-                        rimSource,
-                        WHEEL_CENTERS
-                    );
-
-                    tyreSource.updateMatrix();
-rimSource.updateMatrix();
-
-console.log('TYRE MATRIX:', tyreSource.matrix.elements);
-console.log('RIM MATRIX:', rimSource.matrix.elements);
-
-console.log('TYRE ROTATION:', tyreSource.rotation);
-console.log('RIM ROTATION:', rimSource.rotation);
-
-                    const parent = tyreSource.parent;
-
-                    // Create four independent wheel pivots.
-                    for (let i = 0; i < 4; i++) {
-                        const pivot = new THREE.Group();
-
-                        pivot.name = `wheel_pivot_${i}`;
-                        const localToParent = new THREE.Matrix4().copy(tyreSource.matrix);
-
-                        const pivotPosition = WHEEL_CENTERS[i]
-                            .clone()
-                            .applyMatrix4(tyreSource.matrix);
-
-                        pivot.position.copy(pivotPosition);
-
-
-
-                        pivot.add(tyreParts[i]);
-                        pivot.add(rimParts[i]);
-
-                        parent.add(pivot);
-
-                        this.wheelPivots.push(pivot);
+                    if (object.name === 'mesh_10') {
+                        tyreSource = object;
                     }
+                });
 
-                    // Remove the original combined meshes.
-                    parent.remove(tyreSource);
-                    parent.remove(rimSource);
-
-                    // Approximate tyre radius in scaled model units.
-                    const wheelRadius = 0.354 * scaleFactor;
-
-                    // Expose wheel animation to VehiclePhysics.
-                    this.model.userData.updateWheels = (
-                        speed,
-                        dt
-                    ) => {
-                        const rotationAmount =
-                            (speed / wheelRadius) * dt;
-
-                        for (const pivot of this.wheelPivots) {
-                            pivot.rotateOnAxis(
-                                new THREE.Vector3(1, 0, 0),
-                                rotationAmount
-                            );
-                        }
-                    };
-
-                    console.log('Four wheel pivots created!');
-
-                    resolve(this.model);
-                },
-
-                undefined,
-
-                (error) => {
-                    console.error('Car loading failed:', error);
-                    reject(error);
+                if (!tyreSource || !rimSource) {
+                    reject(new Error('Wheel meshes not found'));
+                    return;
                 }
-            );
-        });
-    }
+
+                const { meshes: tyreParts, centers: trueWheelCenters } = splitWheelMesh(
+                    tyreSource,
+                    WHEEL_CENTERS
+                );
+
+                const { meshes: rimParts } = splitWheelMesh(
+                    rimSource,
+                    WHEEL_CENTERS,
+                    trueWheelCenters
+                );
+
+                const parent = tyreSource.parent;
+
+                // Create four independent wheel pivots.
+                for (let i = 0; i < 4; i++) {
+                    const pivot = new THREE.Group();
+
+                    pivot.name = `wheel_pivot_${i}`;
+                    pivot.position.copy(trueWheelCenters[i]);
+
+                    pivot.add(tyreParts[i]);
+                    pivot.add(rimParts[i]);
+
+                    parent.add(pivot);
+
+                    this.wheelPivots.push(pivot);
+                }
+
+                // Remove the original combined meshes.
+                parent.remove(tyreSource);
+                parent.remove(rimSource);
+
+                // Approximate tyre radius in scaled model units.
+                const wheelRadius = 0.354 * scaleFactor;
+
+                // Expose wheel animation to VehiclePhysics.
+                this.model.userData.updateWheels = (
+                    speed,
+                    dt
+                ) => {
+                    const rotationAmount =
+                        (speed / wheelRadius) * dt;
+
+                    for (const pivot of this.wheelPivots) {
+                        pivot.rotateOnAxis(
+                            new THREE.Vector3(1, 0, 0),
+                            rotationAmount
+                        );
+                    }
+                };
+
+                console.log('Four wheel pivots created!');
+
+                resolve(this.model);
+            },
+
+            undefined,
+
+            (error) => {
+                console.error('Car loading failed:', error);
+                reject(error);
+            }
+        );
+    });
+}
 }

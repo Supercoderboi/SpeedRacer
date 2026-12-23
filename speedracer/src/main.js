@@ -11,6 +11,7 @@ import { START_POSITION } from './config.js';
 import { CameraController } from './cameraController.js';
 import { VehiclePhysics } from './vehicle/VehiclePhysics.js';
 import { CarModel } from './vehicle/carModel.js';
+import { RaceManager } from './ui/RaceManager.js';
 
 import RAPIER from '@dimforge/rapier3d-compat';
 
@@ -25,6 +26,7 @@ const physicsWorld = new RAPIER.World({
 });
 
 physicsWorld.timestep = 1 / 60;
+
 
 
 // Scene, so im making the scene and giving it sum colour
@@ -121,46 +123,8 @@ function addCircuitColliders(sourceMeshes) {
     scene.updateMatrixWorld(true);
 
     const excludedMeshes = new Set([
-        // 'Untitled_181',
-        // 'Untitled_14',
-        // 'Untitled_180',
-        // 'Untitled_13',
-        // 'Untitled_114',
-        // 'Untitled_115',
-        // 'Untitled_116',
-        // 'Untitled_135',
-        // 'Untitled_134',
-        // 'Untitled_149',
-        // 'Untitled_172',
-        // 'Untitled_179',
-        // 'Untitled_189',
-        // 'Untitled_190',
-        // 'Untitled_1',
-        // 'Untitled_7',
-        // 'Untitled_28',
-        // 'Untitled_184',
-        // 'Untitled_148',
-        // 'Untitled_27',
-        // 'Untitled_31',
-
-        // 'Untitled_39',
-        // 'Untitled_79',
-        // 'Untitled_81',
-        // 'Untitled_99',
-        // 'Untitled_118',
-        // 'Untitled_136',
-        // 'Untitled_938',
-        // 'Untitled_151',
-        // 'Untitled_164',
-        // 'Untitled_174',
-        // 'Untitled_176',
-        // 'Untitled_181',
-        // 'Untitled_182',
-
         
-        // 'Untitled_190',
-        // 'Untitled_191',
-        // 'Untitled_193',
+
 
     ]);
 
@@ -307,6 +271,21 @@ const excludedTransparencyMeshes = new Set([
         'Untitled_193',
 ])
 // Start physics once both the car and circuit have loaded
+const raceManager = new RaceManager({
+    startLinePosition: new THREE.Vector3(
+        // Replace with actual start/finish line centre
+       -597.5883, 47.7671, 280.3664
+    ),
+
+    startLineNormal: new THREE.Vector3(
+        // Replace with the direction the car travels
+        1, 0, 0
+    ),
+
+    lineWidth: 14,
+    totalLaps: 3
+});
+
 
 function tryStartPhysics() {
 
@@ -673,8 +652,6 @@ offsets.forEach(([x, z]) => {
         // Start physics if the car has already loaded
         tryStartPhysics();
 
-        
-
     },
 
 
@@ -737,10 +714,16 @@ carLoader.load().then((model) => {
 
     console.log('RB22 ready for racing!');
 
-    carReady = true;
+
 
     // Start physics if the circuit has already loaded
+    animate();
+    raceManager.startCountdown();
     tryStartPhysics();
+
+console.log("START LINE:", raceManager.startLinePosition);
+console.log("START NORMAL:", raceManager.startLineNormal);
+console.log("CAR POSITION:", car.position);
 
 }).catch((error) => {
 
@@ -768,7 +751,11 @@ function animate() {
             firstPersonCamera.update(car);
         }
     }
+    const carPosition = car.getWorldPosition(
+        new THREE.Vector3()
+    );
 
+    raceManager.update(carPosition, dt);
 
     // Freecam movement
 
@@ -812,7 +799,7 @@ function animate() {
     renderer.render(scene, camera);
 }
 
-animate();
+
 
 
 // Okay, so old game loop

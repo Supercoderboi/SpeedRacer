@@ -35,3 +35,48 @@ canvas{
 .hidden{
   display:  none;
 }
+
+#race-hud {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    pointer-events: none;
+}
+
+#race-status {
+    font-size: 48px;
+    font-weight: 900;
+    margin-bottom: 12px;
+    text-shadow: 0 2px 8px black;
+}
+
+.race-info {
+    display: flex;
+    gap: 24px;
+    padding: 14px 22px;
+    background: rgba(0, 0, 0, 0.75);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 8px;
+}
+
+.race-info div {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.race-info span {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: #aaa;
+}
+
+.race-info strong {
+    font-size: 19px;
+    font-variant-numeric: tabular-nums;
+}

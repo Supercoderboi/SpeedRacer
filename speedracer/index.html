@@ -8,7 +8,30 @@
   </head>
   <body>
     <div id="loading">LOADING SPEEDRACER...</div>
-    <div id="app"></div>
+    <div id="app">
+      <div id="race-hud">
+        <div id="race-status">READY</div>
+
+        <div class="race-info">
+          <div>
+            <span> LAP </span>
+            <strong id="current-lap">1 / 3</strong>
+          </div>
+          <div>
+            <span> TIME </span>
+            <strong id="lap-time">00:00.000</strong>
+          </div>
+          <div>
+            <span>LAST LAP</span>
+            <strong id="last-lap">--:--.---</strong>
+          </div>
+          <div>
+            <span>BEST LAP</span>
+            <strong id="best-lap">--:--.---</strong>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
