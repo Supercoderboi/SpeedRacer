@@ -10,4 +10,10 @@ Controls are W, S , A, and D for movement,
 holding S breaks/reverses the vehicle
 A and D for steering,
 
-Pressing C toggles freecam which allows you to look arouns using your mouse 
+Pressing C toggles freecam which allows you to look arouns using your mouse,
+Pressing Q can toggle the HUD incase you wanted to take a screenshot or you just wanted to drive without and obstruction
+
+Enjoy!
+
+With loads of love,
+Ethan Paul
