@@ -947,3 +947,10 @@ window.addEventListener('resize', () => {
     );
 });
 
+document.addEventListener('keydown', (event) => {
+    if (event.code === 'KeyQ' && !event.repeat) {
+        const hud = document.getElementById('race-hud');
+
+        hud.classList.toggle('hidden');
+    }
+});
