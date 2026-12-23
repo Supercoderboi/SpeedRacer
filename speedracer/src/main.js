@@ -30,7 +30,8 @@ physicsWorld.timestep = 1 / 60;
 // Scene, so im making the scene and giving it sum colour
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87CEEB);
+// scene.background = new THREE.Color(0x87CEEB);
+scene.background = new THREE.Color(0x000000);
 
 let freecam = false;
 const freecamSpeed = 100;
@@ -68,7 +69,7 @@ document.querySelector('#app').appendChild(renderer.domElement);
 
 const ambient = new THREE.HemisphereLight(
     0xffffff, // sky color
-    0x303030, // ground color
+    0x303030, // ground color i dont think its working lol
     2 // intensity
 );
 
@@ -103,7 +104,7 @@ let car = null;
 let physics = null;
 
 let circuitReady = false;
-let carReady = false;
+
 
 
 // Camera controller
@@ -114,9 +115,54 @@ controls.enabled = false;
 
 // Physics collider creation
 
+
 function addCircuitColliders(sourceMeshes) {
 
     scene.updateMatrixWorld(true);
+
+    const excludedMeshes = new Set([
+        // 'Untitled_181',
+        // 'Untitled_14',
+        // 'Untitled_180',
+        // 'Untitled_13',
+        // 'Untitled_114',
+        // 'Untitled_115',
+        // 'Untitled_116',
+        // 'Untitled_135',
+        // 'Untitled_134',
+        // 'Untitled_149',
+        // 'Untitled_172',
+        // 'Untitled_179',
+        // 'Untitled_189',
+        // 'Untitled_190',
+        // 'Untitled_1',
+        // 'Untitled_7',
+        // 'Untitled_28',
+        // 'Untitled_184',
+        // 'Untitled_148',
+        // 'Untitled_27',
+        // 'Untitled_31',
+
+        // 'Untitled_39',
+        // 'Untitled_79',
+        // 'Untitled_81',
+        // 'Untitled_99',
+        // 'Untitled_118',
+        // 'Untitled_136',
+        // 'Untitled_938',
+        // 'Untitled_151',
+        // 'Untitled_164',
+        // 'Untitled_174',
+        // 'Untitled_176',
+        // 'Untitled_181',
+        // 'Untitled_182',
+
+        
+        // 'Untitled_190',
+        // 'Untitled_191',
+        // 'Untitled_193',
+
+    ]);
 
     // One static physics body for the entire circuit
     const groundBody = physicsWorld.createRigidBody(
@@ -128,7 +174,9 @@ function addCircuitColliders(sourceMeshes) {
 
     sourceMeshes.forEach((object, id) => {
 
+        // Skip excluded meshes and invalid geometry
         if (
+            excludedMeshes.has(object.name) ||
             !object.isMesh ||
             !object.geometry ||
             !object.geometry.attributes.position
@@ -200,11 +248,64 @@ function addCircuitColliders(sourceMeshes) {
 
     console.log("CIRCUIT COLLIDERS READY", {
         colliders: colliderCount,
-        triangles: triangleCount
+        triangles: triangleCount,
+        excluded: [...excludedMeshes]
     });
 }
 
 
+const excludedTransparencyMeshes = new Set([
+    'Untitled_190',
+    'Untitled_185',
+    'Untitled_186',
+    'Untitled_187',
+    'Untitled_34',
+    'Untitled_35',
+    'Untitled_28',
+    'Untitled_181',
+        'Untitled_14',
+        'Untitled_180',
+        'Untitled_13',
+        'Untitled_114',
+        'Untitled_115',
+        'Untitled_116',
+        'Untitled_135',
+        'Untitled_134',
+        'Untitled_149',
+        'Untitled_172',
+        'Untitled_179',
+        'Untitled_189',
+        'Untitled_190',
+        'Untitled_1',
+        'Untitled_7',
+        'Untitled_28',
+        'Untitled_184',
+        'Untitled_148',
+        'Untitled_27',
+        'Untitled_31',
+        'Untitled_32',
+        'Untitled_39',
+        'Untitled_79',
+        'Untitled_81',
+        'Untitled_99',
+        'Untitled_118',
+        'Untitled_136',
+        'Untitled_938',
+        'Untitled_151',
+        'Untitled_164',
+        'Untitled_174',
+        'Untitled_176',
+        'Untitled_181',
+        'Untitled_182',
+        'Untitled_185',
+        'Untitled_186',
+        'Untitled_187',
+        'Untitled_188',
+        'Untitled_189',
+        'Untitled_190',
+        'Untitled_191',
+        'Untitled_193',
+])
 // Start physics once both the car and circuit have loaded
 
 function tryStartPhysics() {
@@ -222,7 +323,7 @@ function tryStartPhysics() {
     console.log('RB22 physics initialised!');
 }
 
-
+let circuit;
 // Loading the Marina Bay circuit
 
 const loader = new GLTFLoader();
@@ -233,14 +334,14 @@ loader.load(
 
     (gltf) => {
 
-        const circuit = gltf.scene;
+        circuit = gltf.scene;
         scene.add(circuit);
 
         // Update world transforms before generating colliders
         circuit.updateMatrixWorld(true);
 
 
-        // 1. Calculate the model's bounds
+        // Calculate the model's bounds
 
         const bounds = new THREE.Box3().setFromObject(circuit);
         const center = bounds.getCenter(new THREE.Vector3());
@@ -262,7 +363,7 @@ loader.load(
         controls.update();
 
 
-        // 3. Add debugging helpers
+        // Add debugging helpers
 
         // const grid = new THREE.GridHelper(500, 50);
         // scene.add(grid);
@@ -271,7 +372,7 @@ loader.load(
         // scene.add(axes);
 
 
-        // 4. Collect every mesh
+        // Collect every mesh
 
         const meshes = [];
         let trackMesh = null;
@@ -310,7 +411,7 @@ loader.load(
         console.log(wallBounds.getSize(new THREE.Vector3()));
 
 
-        // 5. Mesh highlighting function
+        //  Mesh highlighting function
 
         let highlightedMesh = null;
         let originalMaterial = null;
@@ -364,20 +465,20 @@ loader.load(
 
         // Temporary solid-colour road overlay
 
-        const roadOverlay = new THREE.Mesh(
-            meshes[29].geometry,
-            new THREE.MeshBasicMaterial({
-                color: 0x0000,
-                side: THREE.DoubleSide
-            })
-        );
+        // const roadOverlay = new THREE.Mesh(
+        //     meshes[29].geometry,
+        //     new THREE.MeshBasicMaterial({
+        //         color: 0x0000,
+        //         side: THREE.DoubleSide
+        //     })
+        // );
 
-        roadOverlay.position.copy(meshes[29].position);
-        roadOverlay.rotation.copy(meshes[29].rotation);
-        roadOverlay.scale.copy(meshes[29].scale);
-        roadOverlay.position.y += 0.15;
+        // roadOverlay.position.copy(meshes[29].position);
+        // roadOverlay.rotation.copy(meshes[29].rotation);
+        // roadOverlay.scale.copy(meshes[29].scale);
+        // roadOverlay.position.y += 0.15;
 
-        scene.add(roadOverlay);
+        // scene.add(roadOverlay);
 
 
         // Log all material properties
@@ -410,32 +511,32 @@ loader.load(
         // Fix material transparency and depth writing
 
         circuit.traverse((obj) => {
+            if(!obj.isMesh) return;
 
-            if (!obj.isMesh) return;
+            //ignore da selected meshes
+            if(excludedTransparencyMeshes.has(obj.name)){
+                console.log("Skipping transparency fix:", obj.name);
+                return;
+            }
 
-            const materials = Array.isArray(obj.material)
-                ? obj.material
-                : [obj.material];
+            const materials = Array.isArray(obj.material)?obj.material:[obj.material];
 
-            materials.forEach((mat) => {
+            materials.forEach((mat) =>{
+                if(mat.opacity < 1) return;
 
-                if (mat.opacity < 1) return;
-
-                // Keep opaque surfaces writing to the depth buffer
                 mat.depthWrite = true;
 
-                // Preserve texture alpha where applicable
-                if (mat.map) {
+                if(mat.map) {
                     mat.transparent = false;
                     mat.alphaTest = 0.5;
-                } else {
+                }else {
                     mat.transparent = false;
                     mat.alphaTest = 0;
                 }
 
                 mat.needsUpdate = true;
-            });
-        });
+            })
+        })
 
 
         // Inspect track materials
@@ -571,6 +672,8 @@ offsets.forEach(([x, z]) => {
 
         // Start physics if the car has already loaded
         tryStartPhysics();
+
+        
 
     },
 
@@ -763,7 +866,7 @@ const raycaster = new THREE.Raycaster();
 renderer.domElement.addEventListener('click', (event) => {
 
     // Make sure the circuit has loaded
-    if (!track) return;
+    // if (!track) return;
 
     // Convert mouse position to Three.js coordinates
     const rect = renderer.domElement.getBoundingClientRect();
@@ -856,3 +959,4 @@ window.addEventListener('resize', () => {
         window.innerHeight
     );
 });
+

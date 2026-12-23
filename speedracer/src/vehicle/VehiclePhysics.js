@@ -70,9 +70,24 @@ export class VehiclePhysics {
         //     this.chasisOffset.z
         // ).setMass(770).setFriction(1).setRestitution(0);
 
-        // this.world.createCollider(colliderDesc, this.body);
+        const colliderDesc = RAPIER.ColliderDesc.cuboid(
+            this.chasisHalf.x,
+            this.chasisHalf.y,
+            this.chasisHalf.z
+        )
+        .setTranslation(
+            this.chasisOffset.x,
+            this.chasisOffset.y,
+            this.chasisOffset.z
+        )
+        .setMass(770)
+        .setFriction(0)
+        .setRestitution(0);
+
+        this.world.createCollider(colliderDesc, this.body);
+
         
-        this.body.setAdditionalMass(770, true);
+
 
 
         //i believe that i could make suspension fr this shii, (writing dis the say before ma math exam XD)
@@ -378,6 +393,23 @@ updateSuspension(dt) {
             rotation.y,
             rotation.z,
             rotation.w
+        );
+
+        // Calculate actual forward speed.
+        const velocity = this.body.linvel();
+
+        const forward = new THREE.Vector3(0, 0, 1)
+            .applyQuaternion(car.quaternion);
+
+        const forwardSpeed =
+            velocity.x * forward.x +
+            velocity.y * forward.y +
+            velocity.z * forward.z;
+
+        // Animate the wheels.
+        car.userData.updateWheels?.(
+            forwardSpeed,
+            deltaTime
         );
     }
 
